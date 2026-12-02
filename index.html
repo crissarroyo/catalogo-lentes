@@ -120,12 +120,28 @@ textarea{min-height:90px;resize:vertical}
 .toast.on{opacity:1;transform:translate(-50%,0)}
 footer{padding:28px 0 40px;font-size:13.5px;color:var(--mute)}
 footer p{margin:0 0 8px;max-width:90ch}
+body.locked>header,body.locked>main,body.locked>footer,body.locked>.bar{display:none}
+.gate{display:none;min-height:100vh;place-items:center;padding:24px}
+body.locked .gate{display:grid}
+.gate form{display:grid;gap:12px;width:min(100%,380px);background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px;grid-template-columns:minmax(0,1fr)}
+.gate h1{font-size:28px}
+.gate p{margin:0;color:var(--mute);font-size:15px}
+.gate input{min-height:48px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 14px;font-size:18px;letter-spacing:.06em;text-transform:uppercase}
+.gate .err{color:var(--red);font-weight:600;min-height:1.4em;font-size:14px}
 @media(max-width:960px){.cards,.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.how ol{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:minmax(0,1fr)}.pv{position:static}}
 @media(max-width:600px){.cards,.grid3{grid-template-columns:minmax(0,1fr)}.how ol{grid-template-columns:minmax(0,1fr)}form{grid-template-columns:minmax(0,1fr)}.seal{display:none}.tools{top:59px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
-<body>
+<body class="locked">
+<div class="gate"><form id="gateForm" autocomplete="off">
+  <div class="logo" aria-hidden="true">RB ∞</div>
+  <h1>Catálogo privado</h1>
+  <p>Escribe el código que te mandaron para entrar.</p>
+  <input id="gateCode" aria-label="Código de acceso" placeholder="Código" autocapitalize="characters" spellcheck="false" required>
+  <button class="btn pri" type="submit">Entrar</button>
+  <p class="err" id="gateErr" role="alert"></p>
+</form></div>
 <header class="top"><div class="wrap">
   <div class="logo" aria-hidden="true">RB ∞</div>
   <div class="brand">Ray-Ban | Meta <span>— Catálogo para elegir</span></div>
@@ -225,6 +241,8 @@ footer p{margin:0 0 8px;max-width:90ch}
    Si se queda vacía, el catálogo funciona igual pero no guarda ni registra nada. */
 const REGISTRO_URL = "https://script.google.com/macros/s/AKfycbylMd0Pr8UoO6zRlXlqAn5ZI_4tk7borEoCq4aQFyew6t0DHeCYl4hKv45GbvY5Lqfb/exec";
 
+const CODIGO_HASH = "009cee5fdc14c6ef186d2aa1cb9c1f450e8306fd45dcd0d288140e5707c1c5d4"; // SHA-256 del código de acceso (el código no está escrito en la página)
+let CODIGO = "";
 const IMG = "https://images2.ray-ban.com//prod-onecp-record-files/pieyewear/";
 const OAK = "https://assets2.oakley.com/prod-onecp-record-files/pieyewear/";
 const SPEC = {
@@ -289,8 +307,8 @@ try { SID = sessionStorage.getItem("sid") || ""; } catch (e) {}
 if (!SID) { SID = "s-" + Math.random().toString(36).slice(2, 8); try { sessionStorage.setItem("sid", SID); } catch (e) {} }
 
 function log(tipo, m, detalle) {
-  if (!REGISTRO_URL) return;
-  const body = JSON.stringify({k:"evento", tipo, sesion:SID, modeloId:m ? m.id : "", modelo:m ? full(m) : "", detalle:detalle || ""});
+  if (!REGISTRO_URL || !CODIGO) return;
+  const body = JSON.stringify({k:"evento", codigo:CODIGO, tipo, sesion:SID, modeloId:m ? m.id : "", modelo:m ? full(m) : "", detalle:detalle || ""});
   try {
     if (navigator.sendBeacon && navigator.sendBeacon(REGISTRO_URL, new Blob([body], {type:"text/plain;charset=utf-8"}))) return;
     fetch(REGISTRO_URL, {method:"POST", mode:"no-cors", keepalive:true, headers:{"Content-Type":"text/plain;charset=utf-8"}, body}).catch(() => {});
@@ -465,7 +483,7 @@ $("#enviar").addEventListener("click", async () => {
   if (needModel()) return;
   if (!REGISTRO_URL) { toast("El registro aún no está configurado"); return; }
   const b = $("#enviar"); b.disabled = true; b.textContent = "Enviando…";
-  const d = {k:"eleccion", nombre:$("#nombre").value.trim(), modeloId:sel.id, modelo:sel.name, coleccion:sel.col, generacion:sel.gen,
+  const d = {k:"eleccion", codigo:CODIGO, nombre:$("#nombre").value.trim(), modeloId:sel.id, modelo:sel.name, coleccion:sel.col, generacion:sel.gen,
     color:$("#color").value, lente:$("#lente").value, talla:$("#talla").value, uso:$("#uso").value, notas:$("#notas").value.trim(),
     precio:"desde " + money(sel.precio), texto:texto()};
   try {
@@ -480,7 +498,30 @@ const gens = [...new Set(M.map(m => m.gen).filter(g => g.startsWith("Gen")))].so
 $("#stats").innerHTML = `<div><b>${M.length}</b><span>Modelos</span></div><div><b>${new Set(M.map(m => m.col)).size}</b><span>Colecciones</span></div><div><b>Gen ${gens.join(" · ")}</b><span>Generaciones</span></div>`;
 $("#lista").textContent = M.map(full).join(", ");
 fill(); chips(); render(); renderCmp(); update();
-log("visita", null, "");
+
+const norm = c => String(c || "").trim().toUpperCase();
+async function hash(c) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(c));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+async function abrir(c, recordar) {
+  if (!c || await hash(c) !== CODIGO_HASH) return false;
+  CODIGO = c;
+  if (recordar) { try { localStorage.setItem("codigo", c); } catch (e) {} }
+  document.body.classList.remove("locked");
+  log("visita", null, "");
+  return true;
+}
+$("#gateForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const ok = await abrir(norm($("#gateCode").value), true);
+  $("#gateErr").textContent = ok ? "" : "Ese código no es correcto.";
+});
+(async () => {
+  let guardado = "";
+  try { guardado = localStorage.getItem("codigo") || ""; } catch (e) {}
+  if (!(await abrir(norm(guardado), false))) $("#gateCode").focus();
+})();
 }
 </script>
 </body>
