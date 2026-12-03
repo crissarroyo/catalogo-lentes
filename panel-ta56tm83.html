@@ -180,6 +180,14 @@ async function cargar(extra) {
 }
 
 const esHoy = f => f.slice(0, 10) === hoyKey;
+function etiqueta(e) {
+  if (e.tipo !== "ver_modelo") return e.tipo.replace("_", " ");
+  const d = e.detalle || "";
+  if (d === "ficha") return "ficha técnica";
+  if (d === "llegó al formulario" || d.startsWith("escribió")) return "formulario";
+  if (d.includes(":")) return "eligió opción";
+  return "ver modelo";
+}
 
 function pintar() {
   const hoy = eventos.filter(e => esHoy(e.fecha));
@@ -192,14 +200,15 @@ function pintar() {
   $("#evCount").textContent = `${eventos.length} en total`;
 
   const ult = eventos.slice(-80).reverse();
-  $("#feed").innerHTML = ult.length ? ult.map(e => `<li class="${newIds.has(e.id) ? "new" : ""}"><time>${esc(esHoy(e.fecha) ? e.fecha.slice(11, 19) : e.fecha.slice(0, 5))}</time><div><span class="tag ${esc(e.tipo)}">${esc(e.tipo.replace("_", " "))}</span>${esc(e.modelo || e.detalle || "")}${e.modelo && e.detalle ? ` · ${esc(e.detalle)}` : ""}<div class="s">sesión ${esc(e.sesion)}</div></div></li>`).join("")
+  $("#feed").innerHTML = ult.length ? ult.map(e => `<li class="${newIds.has(e.id) ? "new" : ""}"><time>${esc(esHoy(e.fecha) ? e.fecha.slice(11, 19) : e.fecha.slice(0, 5))}</time><div><span class="tag ${esc(e.tipo)}">${esc(etiqueta(e))}</span>${esc(e.modelo || e.detalle || "")}${e.modelo && e.detalle ? ` · ${esc(e.detalle)}` : ""}<div class="s">sesión ${esc(e.sesion)}</div></div></li>`).join("")
     : '<li><p class="empty">Todavía no llega ningún clic. Abre el catálogo para probar.</p></li>';
 
   const base = rango === "hoy" ? hoy : eventos;
   const ses = t => new Set(base.filter(e => e.tipo === t).map(e => e.sesion)).size;
   const v = ses("visita"), s = ses("seleccionar"), en = ses("enviar");
+  const fo = new Set(base.filter(e => e.tipo === "ver_modelo" && e.detalle === "llegó al formulario").map(e => e.sesion)).size;
   const pct = (a, b) => b ? Math.round(a / b * 100) + "%" : "—";
-  $("#funnel").innerHTML = [["Visitaron", v, v], ["Eligieron un modelo", s, v], ["Enviaron su selección", en, v]]
+  $("#funnel").innerHTML = [["Visitaron", v, v], ["Eligieron un modelo", s, v], ["Llegaron al formulario", fo, v], ["Enviaron su selección", en, v]]
     .map(([l, n, b]) => `<div class="row"><span>${l}</span><em>${n} · ${pct(n, b)}</em><div class="track"><i style="width:${b ? n / b * 100 : 0}%"></i></div></div>`).join("");
 
   const cuenta = {};
